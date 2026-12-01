@@ -1,3 +1,705 @@
+# CLAUDE.md
+
+## Project Purpose
+
+This application is a multi-tenant project management system for shipyard and marine operations.
+
+Business units:
+
+- Docking
+- New Building
+- Site
+
+The system manages:
+
+- Projects
+- Teams
+- Tasks
+- Documents
+- Work Orders
+- RFI
+- NCR
+- Future project modules
+
+All business data must be isolated by tenant.
+
+---
+
+# Technology Stack
+
+Framework:
+
+- Laravel 13
+
+Admin Panel:
+
+- Filament v5
+
+Frontend:
+
+- Livewire
+- Alpine.js
+- TailwindCSS
+
+Authorization:
+
+- Spatie Laravel Permission
+- Teams Enabled
+
+Database:
+
+- MySQL
+
+PHP:
+
+- 8.4+
+
+---
+
+# Business Architecture
+
+Tenant represents a business unit.
+
+Example:
+
+```text
+Tenant
+├── Docking
+├── New Building
+└── Site
+```
+
+Users may belong to multiple tenants.
+
+Example:
+
+```text
+Dwi
+├── Docking
+├── New Building
+└── Site
+```
+
+Users may have different roles in each tenant.
+
+Example:
+
+```text
+Dwi
+
+Docking
+    Tenant Admin
+
+New Building
+    Project Manager
+
+Site
+    Member
+```
+
+Tenant is the highest security boundary.
+
+---
+
+# Filament Tenancy
+
+Use Filament v5 tenancy.
+
+Tenant model:
+
+```php
+App\Models\Tenant
+```
+
+AdminPanelProvider:
+
+```php
+->tenant(Tenant::class)
+```
+
+Never generate:
+
+```php
+->tenants()
+```
+
+unless explicitly requested.
+
+Get active tenant using:
+
+```php
+filament()->getTenant()
+```
+
+Example:
+
+```php
+$tenant = filament()->getTenant();
+```
+
+All new records must inherit ownership from the active tenant.
+
+---
+
+# Tenant Ownership Rules
+
+Every business record belongs to exactly one tenant.
+
+Preferred database structure:
+
+```php
+projects
+    tenant_id
+
+teams
+    tenant_id
+
+tasks
+    tenant_id
+
+documents
+    tenant_id
+```
+
+Always include:
+
+```php
+$table->foreignId('tenant_id')
+    ->constrained();
+```
+
+Avoid deriving tenant ownership through multi-level relationships when direct ownership is possible.
+
+---
+
+# Database Structure
+
+## tenants
+
+```php
+id
+name
+slug
+created_at
+updated_at
+```
+
+Examples:
+
+```text
+1 Docking
+2 New Building
+3 Site
+```
+
+---
+
+## users
+
+```php
+id
+name
+email
+password
+created_at
+updated_at
+```
+
+---
+
+## tenant_user
+
+```php
+tenant_id
+user_id
+```
+
+Purpose:
+
+User ↔ Tenant membership.
+
+Relationship:
+
+```php
+User belongsToMany Tenant
+Tenant belongsToMany User
+```
+
+---
+
+## projects
+
+```php
+id
+tenant_id
+name
+description
+status
+start_date
+end_date
+created_at
+updated_at
+```
+
+Relationship:
+
+```php
+Project belongsTo Tenant
+```
+
+---
+
+## teams
+
+```php
+id
+tenant_id
+project_id
+name
+description
+created_at
+updated_at
+```
+
+Relationship:
+
+```php
+Team belongsTo Tenant
+Team belongsTo Project
+```
+
+---
+
+## tasks
+
+```php
+id
+tenant_id
+project_id
+team_id
+assigned_to
+name
+description
+status
+priority
+due_date
+created_at
+updated_at
+```
+
+Relationship:
+
+```php
+Task belongsTo Tenant
+Task belongsTo Project
+Task belongsTo Team
+Task belongsTo User
+```
+
+---
+
+# Spatie Permission
+
+## Configuration
+
+Enable teams.
+
+config/permission.php
+
+```php
+'teams' => true
+```
+
+---
+
+# Team Context
+
+The active Filament tenant ID acts as the active Spatie team ID.
+
+Concept:
+
+```text
+Tenant ID
+        ↓
+Spatie Team ID
+```
+
+No separate Spatie Team model exists.
+
+Do not generate one.
+
+---
+
+# Role Assignment Rules
+
+Roles are tenant-specific.
+
+Example:
+
+```text
+Docking
+    Tenant Admin
+
+New Building
+    Supervisor
+
+Site
+    Member
+```
+
+Before assigning roles:
+
+```php
+app(PermissionRegistrar::class)
+    ->setPermissionsTeamId(
+        $tenant->id
+    );
+```
+
+Then:
+
+```php
+$user->syncRoles([
+    'Project Manager'
+]);
+```
+
+Always set team context before:
+
+- assignRole()
+- syncRoles()
+- hasRole()
+- getRoleNames()
+
+---
+
+# Tenant Permission Middleware
+
+Middleware:
+
+```php
+App\Http\Middleware\SetPermissionTeam
+```
+
+Purpose:
+
+Synchronize:
+
+```text
+Current Filament Tenant
+        ↓
+Current Spatie Team
+```
+
+Implementation pattern:
+
+```php
+$tenant = Filament::getTenant();
+
+if ($tenant) {
+    app(PermissionRegistrar::class)
+        ->setPermissionsTeamId(
+            $tenant->getKey()
+        );
+}
+```
+
+Register:
+
+```php
+->tenantMiddleware([
+    SetPermissionTeam::class,
+], isPersistent: true)
+```
+
+Always use:
+
+```php
+isPersistent: true
+```
+
+for Livewire compatibility.
+
+---
+
+# User Model
+
+Must implement:
+
+```php
+Filament\Models\Contracts\HasTenants
+```
+
+Pattern:
+
+```php
+class User extends Authenticatable implements HasTenants
+```
+
+Required methods:
+
+```php
+getTenants()
+canAccessTenant()
+```
+
+---
+
+# Authorization Rules
+
+Prefer permissions.
+
+Good:
+
+```php
+$user->can(
+    'projects.create'
+);
+```
+
+Acceptable:
+
+```php
+$user->hasRole(
+    'Project Manager'
+);
+```
+
+Avoid authorization using:
+
+```php
+if ($user->id === ...)
+```
+
+Use Policies whenever possible.
+
+---
+
+# Super Admin
+
+Super Admin is global.
+
+Super Admin bypasses tenant restrictions.
+
+Implementation:
+
+```php
+Gate::before(
+    fn (User $user) =>
+        $user->hasRole('Super Admin')
+            ? true
+            : null
+);
+```
+
+Only platform administrators receive this role.
+
+---
+
+# Filament Resources
+
+Location:
+
+```text
+app/Filament/Resources
+```
+
+Resources should contain:
+
+```php
+form()
+table()
+infolist()
+getRelations()
+getPages()
+```
+
+Keep Resources thin.
+
+---
+
+# Filament Forms
+
+Use:
+
+```php
+Section
+Grid
+Fieldset
+Tabs
+Repeater
+Select
+TextInput
+Textarea
+DatePicker
+Toggle
+```
+
+Prefer responsive layouts.
+
+Example:
+
+```php
+Section::make('Project Information')
+    ->schema([
+        TextInput::make('name'),
+        Textarea::make('description'),
+    ])
+    ->columns(2);
+```
+
+---
+
+# Filament Tables
+
+Use:
+
+```php
+TextColumn
+BadgeColumn
+IconColumn
+ToggleColumn
+SelectColumn
+```
+
+Enable:
+
+```php
+searchable()
+sortable()
+toggleable()
+```
+
+where appropriate.
+
+---
+
+# Resource Creation Pattern
+
+Never trust user supplied tenant IDs.
+
+Preferred:
+
+```php
+protected function mutateFormDataBeforeCreate(
+    array $data
+): array {
+    $data['tenant_id'] =
+        filament()->getTenant()->id;
+
+    return $data;
+}
+```
+
+---
+
+# Services
+
+Business logic belongs in:
+
+```text
+app/Services
+```
+
+Examples:
+
+```text
+TenantRoleService
+ProjectService
+TaskService
+WorkflowService
+DocumentService
+```
+
+Avoid business logic in:
+
+- Resources
+- RelationManagers
+- Table Actions
+- Form callbacks
+
+---
+
+# Coding Standards
+
+Always:
+
+- Use typed properties.
+- Use return types.
+- Use dependency injection.
+- Use Eloquent relationships.
+- Use Policies.
+- Use Services for business logic.
+- Use Form Objects when complexity grows.
+
+Avoid:
+
+- Static helper classes.
+- Raw SQL unless necessary.
+- Duplicated logic.
+- Query logic in Blade files.
+- Query logic in Filament views.
+
+---
+
+# Migration Standards
+
+Always use:
+
+```php
+foreignId()
+constrained()
+cascadeOnDelete()
+```
+
+Example:
+
+```php
+$table->foreignId('tenant_id')
+    ->constrained()
+    ->cascadeOnDelete();
+```
+
+---
+
+# Testing Requirements
+
+Every feature must test:
+
+1. Tenant isolation.
+2. Tenant membership.
+3. Tenant role assignment.
+4. Permission checks.
+5. Authorization policies.
+6. Super Admin bypass.
+
+Minimum examples:
+
+- User cannot access another tenant's records.
+- Tenant switching changes permissions.
+- Tenant Admin in Docking does not become Tenant Admin in Site.
+- Project creation automatically assigns tenant_id.
+- Super Admin can access all records.
+
+---
+
+# Code Generation Instructions
+
+When generating code:
+
+1. Follow Laravel 13 best practices.
+2. Follow Filament v5 patterns.
+3. Follow Spatie Permission Teams patterns.
+4. Prefer Policies over inline authorization.
+5. Prefer Services over large Resource classes.
+6. Generate tenant-aware code by default.
+7. Assume every business model belongs to a tenant unless stated otherwise.
+8. Never generate deprecated Filament APIs.
+9. Never generate deprecated Livewire APIs.
+10. Keep Resources thin and maintainable.
+
+===
+
 <laravel-boost-guidelines>
 === foundation rules ===
 
@@ -96,6 +798,16 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 # Deployment
 
 - Laravel can be deployed using [Laravel Cloud](https://cloud.laravel.com/), which is the fastest way to deploy and scale production Laravel applications.
+
+=== tests rules ===
+
+# Test Enforcement
+
+- Add or update tests for behavior and logic changes when a test provides meaningful regression coverage.
+- Pure copy, styling, and layout-only changes do not require new or updated tests.
+- When test coverage applies, run the affected tests and ensure they pass.
+- Test the changed behavior and its important failure modes, but do not add tests beyond them.
+- Read the `testing-best-practices` skill before writing tests.
 
 === laravel/core rules ===
 
