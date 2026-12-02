@@ -4,6 +4,7 @@ namespace App\Filament\App\Resources\Users\Pages;
 
 use App\Filament\App\Resources\Users\UserResource;
 use App\Models\User;
+use App\Services\ResourceNotificationService;
 use App\Services\TenantRoleService;
 use Closure;
 use Filament\Actions\Action;
@@ -67,10 +68,11 @@ class ListUsers extends ListRecords
                     ->required()
                     ->native(false),
             ])
-            ->action(function (array $data, TenantRoleService $tenantRoleService): void {
+            ->action(function (array $data, TenantRoleService $tenantRoleService, ResourceNotificationService $notifications): void {
                 $user = User::where('email', $data['email'])->firstOrFail();
 
                 $tenantRoleService->addMember($user, Filament::getTenant(), $data['role']);
+                $notifications->notifyMember($user, Filament::getTenant(), ResourceNotificationService::ADDED, auth()->user());
 
                 Notification::make()
                     ->title("{$user->name} added to this tenant")

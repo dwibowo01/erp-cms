@@ -37,6 +37,7 @@ class AdminPanelProvider extends PanelProvider
             ->databaseNotificationsPolling('30s')
             ->sidebarCollapsibleOnDesktop()
             ->renderHook(PanelsRenderHook::STYLES_AFTER, fn (): View => view('filament.meui-fixes'))
+            ->renderHook(PanelsRenderHook::STYLES_AFTER, fn (): View => view('filament.login-branding'))
             ->renderHook(PanelsRenderHook::USER_MENU_BEFORE, fn (): View => view('filament.language-switcher'))
             ->renderHook(PanelsRenderHook::SIMPLE_PAGE_START, fn (): View => view('filament.language-switcher-guest'))
             ->colors([

@@ -2,6 +2,7 @@
 
 namespace App\Filament\App\Resources\Users;
 
+use App\Filament\App\Concerns\ShowsNotificationBadge;
 use App\Filament\App\Resources\Users\Pages\CreateUser;
 use App\Filament\App\Resources\Users\Pages\EditUser;
 use App\Filament\App\Resources\Users\Pages\ListUsers;
@@ -19,6 +20,10 @@ use UnitEnum;
 
 class UserResource extends Resource
 {
+    use ShowsNotificationBadge;
+
+    protected static string $notificationKey = 'members';
+
     protected static ?string $model = User::class;
 
     protected static ?string $slug = 'members';

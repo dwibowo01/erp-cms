@@ -4,6 +4,7 @@ namespace App\Filament\App\Resources\Users\Pages;
 
 use App\Filament\App\Resources\Users\UserResource;
 use App\Models\User;
+use App\Services\ResourceNotificationService;
 use App\Services\TenantRoleService;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\CreateRecord;
@@ -23,6 +24,7 @@ class CreateUser extends CreateRecord
             $user = User::create(collect($data)->except('role')->all());
 
             app(TenantRoleService::class)->addMember($user, Filament::getTenant(), $data['role']);
+            app(ResourceNotificationService::class)->notifyMember($user, Filament::getTenant(), ResourceNotificationService::CREATED, auth()->user());
 
             return $user;
         });

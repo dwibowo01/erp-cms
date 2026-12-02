@@ -4,6 +4,7 @@ namespace App\Filament\App\Resources\Users\Pages;
 
 use App\Filament\App\Resources\Users\UserResource;
 use App\Models\User;
+use App\Services\ResourceNotificationService;
 use App\Services\TenantRoleService;
 use Filament\Actions\DeleteAction;
 use Filament\Facades\Filament;
@@ -20,8 +21,11 @@ class EditUser extends EditRecord
         return [
             DeleteAction::make()
                 ->modalDescription('The member is removed from this tenant. The account is deleted when no other tenant remains.')
-                ->using(function (User $record, TenantRoleService $tenantRoleService): bool {
-                    $tenantRoleService->removeMember($record, Filament::getTenant());
+                ->using(function (User $record, TenantRoleService $tenantRoleService, ResourceNotificationService $notifications): bool {
+                    $tenant = Filament::getTenant();
+
+                    $tenantRoleService->removeMember($record, $tenant);
+                    $notifications->notifyMember($record, $tenant, ResourceNotificationService::REMOVED, auth()->user());
 
                     return true;
                 }),
@@ -45,9 +49,15 @@ class EditUser extends EditRecord
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         return DB::transaction(function () use ($record, $data): Model {
-            $record->update(collect($data)->except('role')->all());
+            $roleService = app(TenantRoleService::class);
+            $previousRole = $roleService->roleFor($record, Filament::getTenant());
 
-            app(TenantRoleService::class)->syncRole($record, Filament::getTenant(), $data['role']);
+            $record->update(collect($data)->except('role')->all());
+            $roleService->syncRole($record, Filament::getTenant(), $data['role']);
+
+            if ($record->wasChanged() || $previousRole !== $data['role']) {
+                app(ResourceNotificationService::class)->notifyMember($record, Filament::getTenant(), ResourceNotificationService::UPDATED, auth()->user());
+            }
 
             return $record;
         });
